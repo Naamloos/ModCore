@@ -35,7 +35,6 @@ export default tseslint.config({
   rules: {
     "@eslint-react/no-missing-key": "warn",
     "@typescript-eslint/no-explicit-any": "off",
-    "@eslint-react/hooks-extra/no-direct-set-state-in-use-effect": "off",
     "@eslint-react/no-array-index-key": "off",
   },
 });

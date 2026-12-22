@@ -4,8 +4,6 @@ import laravel from "laravel-vite-plugin";
 import path from "path";
 import { mkdirSync } from "fs";
 import svgr from "vite-plugin-svgr";
-import dts from "vite-plugin-dts";
-import eslint from 'vite-plugin-eslint';
 
 const outDir = "../wwwroot/build";
 
@@ -24,11 +22,10 @@ export default defineConfig({
        icon: true,
      },
    }),
-   dts()
   ],
   resolve: {
    alias: {
-    "@": path.resolve(__dirname, "src"),
+    "@": path.resolve(import.meta.dirname, "src"),
    },
   },
   build: {
