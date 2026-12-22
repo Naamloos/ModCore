@@ -83,10 +83,24 @@ namespace ModCore.Tools.DatabaseMigrator
                 MigratorConsole.WriteLine("Applied migrations!", ConsoleColor.Green);
             }
 
+            // Running twice, or into a database that is already in use, would duplicate
+            // reminders and collide with existing settings rows.
+            if (_newDatabase.Guilds.Any() || _newDatabase.Users.Any() || _newDatabase.Timers.Any())
+            {
+                MigratorConsole.WriteLine(
+                    "The new database already contains data. Migrate into an empty database.",
+                    ConsoleColor.Red
+                );
+                return;
+            }
+
             MigratorConsole.WriteLine("Starting migration from old to new database");
 
             var sw = new Stopwatch();
             sw.Start();
+
+            // All or nothing: a failed run leaves no migrated rows behind, so it can be rerun.
+            using var transaction = _newDatabase.Database.BeginTransaction();
 
             //// Guild configs must be ran first, to ensure that we create guild objects where needed.
             MigrateGuildConfigs();
@@ -100,6 +114,7 @@ namespace ModCore.Tools.DatabaseMigrator
             MigrateNicknameStates();
             MigrateTimers();
 
+            transaction.Commit();
             sw.Stop();
 
             MigratorConsole.WriteLine(
@@ -146,26 +161,26 @@ namespace ModCore.Tools.DatabaseMigrator
                 // Logger
                 newGuild.LoggerSettings.LogAvatars = settings.Logging.AvatarLog_Enable;
                 newGuild.LoggerSettings.LogChannels = false;
-                newGuild.LoggerSettings.LoggerChannelId = (ulong)settings.Logging.ChannelId;
+                newGuild.LoggerSettings.LoggerChannelId = NullIfUnset(settings.Logging.ChannelId);
                 newGuild.LoggerSettings.LogGuildEdits = false;
                 newGuild.LoggerSettings.LogInvites = settings.Logging.InviteLog_Enable;
                 newGuild.LoggerSettings.LogJoins = settings.Logging.JoinLog_Enable;
                 newGuild.LoggerSettings.LogMessageEdits = settings.Logging.EditLog_Enable;
                 newGuild.LoggerSettings.LogNicknames = settings.Logging.NickameLog_Enable;
                 newGuild.LoggerSettings.LogRoleAssignment = settings.Logging.RoleLog_Enable;
-                newGuild.LoggerSettings.LogRoleEdits = settings.Logging.RoleLog_Enable;
+
+                // v2 only logged role assignment, never edits to the roles themselves.
+                newGuild.LoggerSettings.LogRoleEdits = false;
+
+                // v2 posted moderation actions to the same channel as its other logs.
+                if (settings.Logging.ModLog_Enable)
+                {
+                    newGuild.ModlogChannelId = NullIfUnset(settings.Logging.ChannelId);
+                }
 
                 // Autorole
-                foreach (var roleId in settings.AutoRole.RoleIds)
+                foreach (var roleId in settings.AutoRole.RoleIds.Distinct())
                 {
-                    // avoid doubles
-                    if (
-                        _newDatabase.AutoRoles.Any(x =>
-                            x.RoleId == roleId && x.GuildId == newGuild.GuildId
-                        )
-                    )
-                        continue;
-
                     _newDatabase.AutoRoles.Add(
                         new DatabaseAutoRole()
                         {
@@ -207,26 +222,23 @@ namespace ModCore.Tools.DatabaseMigrator
                 }
 
                 // Welcomer Config
-                if (settings.Welcome.Enable)
+                // Copied even when disabled, so a configured welcome message is not lost.
+                newGuild.WelcomeSettings.ChannelId = settings.Welcome.ChannelId;
+                newGuild.WelcomeSettings.Enabled = settings.Welcome.Enable;
+                if (!string.IsNullOrEmpty(settings.Welcome.Message))
                 {
-                    newGuild.WelcomeSettings.ChannelId = settings.Welcome.ChannelId;
-                    newGuild.WelcomeSettings.Enabled = settings.Welcome.Enable;
-                    if (!string.IsNullOrEmpty(settings.Welcome.Message))
-                        newGuild.WelcomeSettings.SetData(
-                            ConvertWelcomeMessage(
-                                settings.Welcome.Message,
-                                settings.Welcome.IsEmbed
-                            )
-                        );
+                    newGuild.WelcomeSettings.SetData(
+                        ConvertWelcomeMessage(settings.Welcome.Message, settings.Welcome.IsEmbed)
+                    );
                 }
 
                 // Nickname Confirm Config
+                // v3 has no separate enabled flag: setting the channel turns approval on.
                 if (settings.NicknameConfirm.Enable)
                 {
-                    newGuild.NicknameConfirmationChannelId =
-                        settings.NicknameConfirm.ChannelId == 0
-                            ? null
-                            : settings.NicknameConfirm.ChannelId;
+                    newGuild.NicknameConfirmationChannelId = NullIfUnset(
+                        settings.NicknameConfirm.ChannelId
+                    );
                 }
 
                 // Level Settings
@@ -293,9 +305,9 @@ namespace ModCore.Tools.DatabaseMigrator
             string imageUrl = null;
             string embedTitle = null;
             var createMessage = new CreateMessage();
-            var matches = WelcomeRegex.Matches(message);
-            var cleanedMessage = message;
-            WelcomeRegex.Replace(
+
+            // The image and title placeholders are moved out of the text. All others are kept.
+            var cleanedMessage = WelcomeRegex.Replace(
                 message,
                 match =>
                 {
@@ -332,7 +344,9 @@ namespace ModCore.Tools.DatabaseMigrator
             }
             else
             {
-                createMessage.Content = cleanedMessage;
+                // v2 appended the image link to plain text welcome messages.
+                createMessage.Content =
+                    imageUrl != null ? $"{cleanedMessage}\n\n{imageUrl}" : cleanedMessage;
             }
             return createMessage;
         }
@@ -388,7 +402,7 @@ namespace ModCore.Tools.DatabaseMigrator
                     continue;
                 }
 
-                foreach (var role in rolestate.RoleIds)
+                foreach (var role in rolestate.RoleIds ?? [])
                 {
                     if (
                         _newDatabase.RoleStates.Any(x =>
@@ -514,7 +528,15 @@ namespace ModCore.Tools.DatabaseMigrator
                     continue;
                 }
 
-                if (_newDatabase.Tags.Any(x => x.GuildId == guild.GuildId && x.Name == tag.Name))
+                // v2 marks server-wide tags with a channel ID below 1. v3 uses null.
+                ulong? channelId = tag.ChannelId < 1 ? null : (ulong)tag.ChannelId;
+
+                // A channel override may share its name with the server-wide tag.
+                if (
+                    _newDatabase.Tags.Any(x =>
+                        x.GuildId == guild.GuildId && x.ChannelId == channelId && x.Name == tag.Name
+                    )
+                )
                     continue;
 
                 if (string.IsNullOrWhiteSpace(tag.Contents))
@@ -539,7 +561,7 @@ namespace ModCore.Tools.DatabaseMigrator
                         GuildId = guild.GuildId,
                         Name = tag.Name,
                         AuthorId = (ulong)tag.OwnerId,
-                        ChannelId = (ulong)tag.ChannelId,
+                        ChannelId = channelId,
                         CreatedAt = tag.CreatedAt,
                         Content = content,
                         ModifiedAt = tag.CreatedAt,
@@ -631,7 +653,7 @@ namespace ModCore.Tools.DatabaseMigrator
         private void MigrateStarData()
         {
             MigratorConsole.WriteLine("Migrating stored star data", ConsoleColor.Magenta);
-            DatabaseStarboard? starboard = null;
+            var starboardsByGuild = new Dictionary<ulong, DatabaseStarboard>();
 
             foreach (var starData in _oldDatabase.StarDatas)
             {
@@ -648,9 +670,10 @@ namespace ModCore.Tools.DatabaseMigrator
                     continue;
                 }
 
-                if (starboard == null)
+                if (!starboardsByGuild.TryGetValue(guild.GuildId, out var starboard))
                 {
-                    starboard = _newDatabase.Starboards.First(x => x.GuildId == guild.GuildId);
+                    starboard = GetOrCreateStarboard(guild);
+                    starboardsByGuild.Add(guild.GuildId, starboard);
                 }
 
                 // Skip if key already exists to avoid doubles
@@ -680,6 +703,30 @@ namespace ModCore.Tools.DatabaseMigrator
             MigratorConsole.WriteLine("Done migrating guild starboard data!", ConsoleColor.Green);
         }
 
+        private DatabaseStarboard GetOrCreateStarboard(DatabaseGuild guild)
+        {
+            var starboard = _newDatabase.Starboards.FirstOrDefault(x => x.GuildId == guild.GuildId);
+            if (starboard != null)
+                return starboard;
+
+            // The server has stars but no starboard channel anymore. A disabled one keeps
+            // its star history.
+            starboard = new DatabaseStarboard()
+            {
+                GuildId = guild.GuildId,
+                Guild = guild,
+                Enabled = false,
+            };
+            _newDatabase.Starboards.Add(starboard);
+            _newDatabase.SaveChanges();
+            return starboard;
+        }
+
+        /// <summary>
+        /// v2 stored 0 for an unset channel. v3 stores null.
+        /// </summary>
+        private static ulong? NullIfUnset(ulong channelId) => channelId == 0 ? null : channelId;
+
         private DatabaseGuild GetOrCreateNewGuildEntity(ulong guildId)
         {
             DatabaseGuild guild = _newDatabase.Guilds.FirstOrDefault(x => x.GuildId == guildId);
@@ -695,11 +742,8 @@ namespace ModCore.Tools.DatabaseMigrator
             var newGuild = new DatabaseGuild()
             {
                 GuildId = guildId,
-                AppealChannelId = 0,
-                //LoggingChannelId = 0,
-                NicknameConfirmationChannelId = 0,
-                ModlogChannelId = 0,
-                TicketChannelId = 0,
+                // The entity defaults this one to 0, which would read as a configured channel.
+                NicknameConfirmationChannelId = null,
             };
 
             var newDbGuild = _newDatabase.Guilds.Add(newGuild);

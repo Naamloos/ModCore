@@ -5,12 +5,12 @@
         <section-accessory>
             <thumbnail Url="@Model.AvatarMedia"/>
         </section-accessory>
-        <text>@Model.t.t("about.welcome")</text>
-        <text>@Model.t.t("about.main_developer")</text>
-        <text>@Model.t.t("about.contribute")</text>
+        <text>@Model.Localizer["aboutWelcome"]</text>
+        <text>@Model.Localizer["aboutMainDeveloper"]</text>
+        <text>@Model.Localizer["aboutContribute"]</text>
     </section>
-    <text>@Model.t.t("about.donate")</text>
-    <text>@Model.t.t("about.previous_contribs")</text>
+    <text>@Model.Localizer["aboutDonate"]</text>
+    <text>@Model.Localizer["aboutPreviousContribs", new { contribs = Model.Contributors }]</text>
     <text>-# ModCore v3-Alpha</text>
 </container>
 

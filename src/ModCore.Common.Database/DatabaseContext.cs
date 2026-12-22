@@ -121,6 +121,10 @@ namespace ModCore.Common.Database
             modelBuilder.Entity<DatabaseGuild>().HasKey(x => x.GuildId);
             modelBuilder.Entity<DatabaseUser>().HasKey(x => x.UserId);
 
+            // The column was created nullable. Without this the model differs from the migrations
+            // and EF refuses to apply them.
+            modelBuilder.Entity<DatabaseTimer>().Property(x => x.Data).IsRequired(false);
+
             modelBuilder.Entity<DatabaseLevelData>().HasKey(x => new { x.GuildId, x.UserId });
             modelBuilder
                 .Entity<DatabaseLevelData>()

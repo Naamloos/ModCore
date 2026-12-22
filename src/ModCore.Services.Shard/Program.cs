@@ -26,6 +26,7 @@ using ModCore.Services.Shard.Modules.Timers.Services;
 using Serilog;
 using Serilog.Core;
 using Serilog.Sinks.SystemConsole.Themes;
+using Activity = ModCore.Common.Discord.Gateway.EventData.Outgoing.Activity;
 
 namespace ModCore.Services.Shard
 {

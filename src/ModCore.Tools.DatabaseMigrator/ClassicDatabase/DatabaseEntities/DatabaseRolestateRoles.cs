@@ -24,6 +24,6 @@ namespace ModCore.Tools.DatabaseMigrator.ClassicDatabase.DatabaseEntities
         public int Id { get; set; }
 
         [Column("role_ids")]
-        public long[] RoleIds { get; set; }
+        public long[]? RoleIds { get; set; }
     }
 }

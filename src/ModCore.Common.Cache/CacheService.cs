@@ -149,8 +149,11 @@ namespace ModCore.Common.Cache
             var messageHistoryId = $"{guildId}_{channelId}_{messageId}";
 
             var oldItem = this.TryGet<MessageHistory, string>(messageHistoryId);
+
+            // A gateway update only carries the changed fields, so lay it over the last known message.
+            // Delete entries have no state and are skipped.
             if (message is MessageUpdate update &&
-                oldItem.Value?.History.LastOrDefault(state => state.State.HasValue)?.State.Value is { } previous)
+                oldItem.Value?.History.LastOrDefault(state => state.State != null)?.State is { } previous)
             {
                 message = update.ApplyTo(previous, _serializerOptions);
             }
@@ -159,7 +162,7 @@ namespace ModCore.Common.Cache
             {
                 ChangeTimestamp = DateTime.UtcNow,
                 ChangeType = changeType,
-                State = message != default ? message : Optional<Message>.None,
+                State = message,
             };
 
             if (!oldItem.Success)

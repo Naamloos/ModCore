@@ -16,9 +16,6 @@ namespace ModCore.Common.Database.Timers
         public ulong UserId { get; set; }
 
         [JsonPropertyName("display_name")]
-        [JsonNumberHandling(
-            JsonNumberHandling.WriteAsString | JsonNumberHandling.AllowReadingFromString
-        )]
         public string DisplayName { get; set; } = "";
     }
 }
