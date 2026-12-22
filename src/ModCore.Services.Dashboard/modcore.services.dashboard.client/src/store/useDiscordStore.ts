@@ -410,9 +410,8 @@ export const useDiscordStore = create<DiscordState>((set, get) => {
                 }).then((response) => response.json());
 
                 // 2. Find the current guild's info, including it's "icon"
-                // @ts-ignore
                 set({
-                    currentGuild: guilds.find((g) => g.id === sdk.guildId),
+                    currentGuild: guilds.find((g: { id: string }) => g.id === sdk.guildId),
                     isInitializing: false,
                     isDoneLoading: true,
                 });

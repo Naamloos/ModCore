@@ -150,7 +150,7 @@ function App() {
                             </div>
                         )}
 
-                        {discord.isDoneLoading && (
+                        {discord.isDoneLoading && discord.authResponse && (
                             <>
                                 <header className="sticky top-0 z-20 border-b backdrop-blur">
                                     <div className="flex min-h-16 min-w-0 flex-col gap-3 px-4 py-2 md:flex-row md:items-center md:justify-between">
